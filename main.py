@@ -136,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--profile",
-        choices=["budget", "balanced", "frontier"],
+        choices=["free", "budget", "balanced", "frontier"],
         default=None,
         help="Override BOT_PROFILE env var.",
     )

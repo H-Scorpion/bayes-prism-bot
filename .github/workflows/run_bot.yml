@@ -19,9 +19,10 @@ on:
       profile:
         description: "Ensemble profile"
         required: true
-        default: "balanced"
+        default: "free"
         type: choice
         options:
+          - free
           - budget
           - balanced
           - frontier

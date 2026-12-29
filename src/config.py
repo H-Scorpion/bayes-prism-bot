@@ -37,6 +37,19 @@ class ModelProfile:
 # All routes support OPENROUTER_API_KEY (including Metaculus donated OpenRouter credits for
 # OpenAI / Anthropic / Google models).
 PROFILES: dict[str, ModelProfile] = {
+    "free": ModelProfile(
+        name="free",
+        forecasters=(
+            "openrouter/nvidia/nemotron-3.5-super-vl:free",
+            "openrouter/particle-ai/particle-1:free",
+            "openrouter/recursive/flint-v1.1:free",
+        ),
+        researcher="free_rss",
+        parser="openrouter/nvidia/nemotron-3.5-lightning:free",
+        summarizer="openrouter/nvidia/nemotron-3.5-lightning:free",
+        binary_extremize_alpha=0.90,
+        description="$0 FREE 3-family ensemble (Nemotron 3.5 Super + Particle-1 + Flint 1.1) + keyless Google News RSS (~12-16 Qs/day on OpenRouter free tier).",
+    ),
     "budget": ModelProfile(
         name="budget",
         forecasters=(

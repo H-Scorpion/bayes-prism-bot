@@ -194,3 +194,23 @@ def test_forecasting_tools_sdk_validators_and_bot_init() -> None:
     )
     assert len(bot._ensemble_llms) == 3
 
+    free_bot = SuperforecasterEnsembleBot(
+        profile=get_profile("free"),
+        publish_reports_to_metaculus=False,
+        metaculus_client=MetaculusClient(token="dummy-token-for-unit-test"),
+    )
+    assert len(free_bot._ensemble_llms) == 3
+    assert free_bot.profile.researcher == "free_rss"
+    parsed_mc = SuperforecasterEnsembleBot._extract_mc_regex(
+        "Analysis...\nYes A: 62.5%\nYes B: 37.5%\n",
+        ["Yes A", "Yes B"],
+    )
+    assert parsed_mc is not None and parsed_mc["Yes A"] == pytest.approx(0.625, abs=1e-4)
+
+    from src.research import parse_google_news_rss
+
+    sample_rss = """<rss><channel><item><title>Fed holds rates</title><pubDate>Tue, 30 Dec 2026</pubDate><source>Reuters</source></item></channel></rss>"""
+    items = parse_google_news_rss(sample_rss)
+    assert len(items) == 1 and "[S1] Fed holds rates" in items[0]
+
+

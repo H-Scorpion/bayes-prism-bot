@@ -89,10 +89,15 @@ class SuperforecasterEnsembleBot(TemplateBot):
         self._parser_llm = _make_llm(profile.parser, temperature=0.0)
         self._question_sem = asyncio.Semaphore(get_max_concurrency())
 
-        llms = {
+        researcher_llm = (
+            self._parser_llm
+            if profile.researcher == "free_rss"
+            else _make_llm(profile.researcher, temperature=0.1)
+        )
+        llms: dict[str, str | GeneralLlm | None] = {
             "default": self._ensemble_llms[0][1],
             "summarizer": _make_llm(profile.summarizer, temperature=0.2),
-            "researcher": _make_llm(profile.researcher, temperature=0.1),
+            "researcher": researcher_llm,
             "parser": self._parser_llm,
         }
 
@@ -225,21 +230,24 @@ class SuperforecasterEnsembleBot(TemplateBot):
             reasoning_parts: list[str] = []
 
             for model_name, raw_text in outputs:
-                try:
-                    parsed: PredictedOptionList = await structure_output(
-                        text_to_structure=raw_text,
-                        output_type=PredictedOptionList,
-                        model=self._parser_llm,
-                        additional_instructions=(
-                            f"Use ONLY these exact option names verbatim: {question.options}. "
-                            "Probabilities must be decimals in [0, 1] summing to 1.0."
-                        ),
-                    )
-                    d = parsed.to_dict()
+                d = self._extract_mc_regex(raw_text, question.options)
+                if d is None:
+                    try:
+                        parsed: PredictedOptionList = await structure_output(
+                            text_to_structure=raw_text,
+                            output_type=PredictedOptionList,
+                            model=self._parser_llm,
+                            additional_instructions=(
+                                f"Use ONLY these exact option names verbatim: {question.options}. "
+                                "Probabilities must be decimals in [0, 1] summing to 1.0."
+                            ),
+                        )
+                        d = parsed.to_dict()
+                    except Exception as exc:
+                        logger.warning("Failed to parse MC options from %s: %s", model_name, exc)
+                if d:
                     parsed_dicts.append(d)
                     reasoning_parts.append(f"### Model `{model_name}` -> `{d}`\n{raw_text.strip()}")
-                except Exception as exc:
-                    logger.warning("Failed to parse MC options from %s: %s", model_name, exc)
 
             if not parsed_dicts:
                 raise ValueError(f"Could not extract any valid MC forecast for {question.page_url}")
@@ -337,6 +345,23 @@ class SuperforecasterEnsembleBot(TemplateBot):
             )
             return ReasonedPrediction(prediction_value=dist, reasoning=summary)
 
+    @staticmethod
+    def _extract_mc_regex(text: str, options: list[str]) -> dict[str, float] | None:
+        """Zero-LLM-call regex extractor for `Option_Name: XX.X%` lines (saves free-tier quota)."""
+        found: dict[str, float] = {}
+        for opt in options:
+            pat = re.compile(
+                rf"(?:^|[\n\-*•]\s*){re.escape(opt)}\s*[:\-]\s*([0-9]+(?:\.[0-9]+)?)\s*%",
+                re.IGNORECASE | re.MULTILINE,
+            )
+            matches = pat.findall(text)
+            if matches:
+                found[opt] = float(matches[-1]) / 100.0
+        if len(found) == len(options) and 0.85 <= sum(found.values()) <= 1.15:
+            total = sum(found.values())
+            return {k: v / total for k, v in found.items()}
+        return None
+
     async def _extract_percentiles(self, text: str) -> list[tuple[float, float]]:
         matches = _PERCENTILE_REGEX.findall(text)
         if len(matches) >= 3:
@@ -360,8 +385,10 @@ class SuperforecasterEnsembleBot(TemplateBot):
     ) -> PredictionTypes:
         """Override default aggregation if multiple research reports are enabled."""
         if isinstance(question, BinaryQuestion):
-            return aggregate_binary_probabilities(
-                [float(p) for p in predictions],
-                alpha=self.binary_alpha,
-            )
+            float_preds = [float(p) for p in predictions if isinstance(p, (int, float))]
+            if float_preds:
+                return aggregate_binary_probabilities(
+                    float_preds,
+                    alpha=self.binary_alpha,
+                )
         return await super()._aggregate_predictions(predictions, question)
