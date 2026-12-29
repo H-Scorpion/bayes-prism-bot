@@ -1,0 +1,91 @@
+name: Run Metaculus FutureEval Bot
+
+on:
+  schedule:
+    # Runs every 20 minutes off the top of the hour (FutureEval/MiniBench questions stay open 3 hours)
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Tournament mode"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - minibench
+          - spring_2027
+          - both
+          - test_questions
+      profile:
+        description: "Ensemble profile"
+        required: true
+        default: "balanced"
+        type: choice
+        options:
+          - budget
+          - balanced
+          - frontier
+      dry_run:
+        description: "Dry run (do NOT publish to Metaculus)"
+        required: false
+        default: false
+        type: boolean
+      max_questions:
+        description: "Cap questions (0 = all open unforecasted questions)"
+        required: false
+        default: "0"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Setup Python 3.11 (strictly <3.14 for forecasting-tools compatibility)
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: uv sync --python 3.11
+
+      - name: Run Superforecaster Ensemble Bot
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ASKNEWS_API_KEY: ${{ secrets.ASKNEWS_API_KEY }}
+          ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
+          ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          BOT_PROFILE: ${{ inputs.profile || vars.BOT_PROFILE || 'balanced' }}
+          BINARY_EXTREMIZE_ALPHA: ${{ vars.BINARY_EXTREMIZE_ALPHA || '0.95' }}
+        run: |
+          MODE="${{ inputs.mode || vars.BOT_MODE || 'minibench' }}"
+          DRY_FLAG=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            DRY_FLAG="--dry-run"
+          fi
+          MAX_Q="${{ inputs.max_questions || '0' }}"
+          uv run --python 3.11 python main.py --mode "$MODE" --max-questions "$MAX_Q" $DRY_FLAG
+
+      - name: Upload JSONL forecast audit logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forecast-logs-${{ github.run_id }}
+          path: |
+            logs/
+            reports/
+          if-no-files-found: ignore
+          retention-days: 30

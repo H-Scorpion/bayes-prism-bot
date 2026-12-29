@@ -1,0 +1,29 @@
+[project]
+name = "metaculus-futureeval-bot"
+version = "0.1.0"
+description = "Calibrated Multi-Model Superforecaster Bot for Metaculus FutureEval (Spring 2027 & MiniBench)"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "forecasting-tools>=0.3.8,<0.4.0",
+    "python-dotenv>=1.0.1,<2",
+    "numpy>=2.2.0,<3",
+    "requests>=2.32.3,<3",
+    "asknews>=0.13.11,<0.18.0",
+    "openai>=2.0.0,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0,<9",
+    "pytest-asyncio>=0.25.0,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.uv]
+exclude-newer = "7 days"
+exclude-newer-package = { forecasting-tools = false }
